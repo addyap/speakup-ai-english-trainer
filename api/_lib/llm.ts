@@ -105,8 +105,19 @@ export async function pingProviders(): Promise<Record<string, string>> {
     }
   };
   const messages = [{ role: "user", content: "Reply with: ok" }];
-  return {
+  const out: Record<string, string> = {
     groq: await ping(groq, { model: MODELS.quick, messages, max_completion_tokens: 60, reasoning_effort: REASONING }),
     gemini: gemini ? await ping(gemini, { model: MODELS.backup, messages, max_tokens: 20 }) : "not configured",
   };
+  // Gemini's error bodies don't survive the OpenAI client; ask Google directly
+  // so the reason (API disabled, key restriction, region…) is visible.
+  if (geminiKey && out.gemini !== "ok") {
+    try {
+      const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models", { headers: { "x-goog-api-key": geminiKey } });
+      out.geminiDetail = `${r.status} ${(await r.text()).replace(/\s+/g, " ").slice(0, 400)}`;
+    } catch {
+      out.geminiDetail = "network error";
+    }
+  }
+  return out;
 }
