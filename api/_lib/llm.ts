@@ -19,9 +19,9 @@ if (!apiKey) {
 }
 
 export const MODELS = {
-  /** Conversation, session report, grammar lessons. */
+  /** Conversation, session report, grammar lessons, hints. */
   chat: "openai/gpt-oss-120b",
-  /** Hints, Improve my sentence, phrases, translation. */
+  /** Improve my sentence, phrases, translation. */
   quick: "openai/gpt-oss-20b",
   /** Voice input transcription. */
   stt: "whisper-large-v3-turbo",
