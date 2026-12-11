@@ -7,6 +7,9 @@ import { takeVoiceClip } from "@/lib/voiceClip";
 import { blobToWavBase64 } from "@/lib/audio";
 import { SCENARIO_META } from "@/lib/scenarios";
 
+// Off while SpeakUp runs on free AI services (no free audio-assessment model).
+const PRONUNCIATION_FEEDBACK = false;
+
 type TranslationKey = Parameters<typeof t>[1];
 
 const NEXT_CHALLENGE: Record<Scenario, { value: Scenario; descKey: TranslationKey }> = {
@@ -106,6 +109,9 @@ export function FeedbackView() {
   const pronDoneRef = useRef(false);
   useEffect(() => {
     if (!feedback || pronDoneRef.current) return;
+    // Pronunciation feedback needed a paid audio model; with the free AI stack
+    // /api/stt answers 503 for it, so skip the upload and keep the card hidden.
+    if (!PRONUNCIATION_FEEDBACK) return;
     const clip = takeVoiceClip();
     if (!clip) return;
     pronDoneRef.current = true;

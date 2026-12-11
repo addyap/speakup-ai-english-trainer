@@ -46,7 +46,8 @@ See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and pa
 
 ### API Server (`artifacts/api-server`)
 - Express 5 + TypeScript
-- OpenAI integration (gpt-5.2) via Replit AI integration proxy
+- AI on Groq's free tier (gpt-oss-120b / gpt-oss-20b, Whisper) via `api/_lib/llm.ts`; set `GROQ_API_KEY`
+- Voices: Kokoro, generated in the browser (`src/lib/kokoroWorker.ts`)
 - Routes: `/api/trainer/conversation`, `/feedback`, `/hint`, `/improve`, `/translate`
 - PostgreSQL session logging (anonymous device ID)
 - Professional AI personas per scenario

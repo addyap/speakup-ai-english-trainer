@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { useApp, type Message, type Scenario } from "@/lib/AppContext";
 import { useVoiceInput } from "@/hooks/useVoiceInput";
 import { useVoiceSettings } from "@/hooks/useVoiceSettings";
-import { speak, stopSpeech, warmUpTts, unlockTtsOnGesture, getVoiceAvailability, autoSelectVoiceURI, type VoiceAvailability } from "@/lib/tts";
+import { speak, stopSpeech, warmUpTts, unlockTtsOnGesture, preloadNaturalVoice, getVoiceAvailability, autoSelectVoiceURI, type VoiceAvailability } from "@/lib/tts";
 import { trackEvent } from "@/lib/analytics";
 import { offerVoiceClip } from "@/lib/voiceClip";
 import { SCENARIO_META } from "@/lib/scenarios";
@@ -253,6 +253,9 @@ export function ConversationView() {
   };
 
   useEffect(() => { scrollToBottom(); }, [messages, msgTranslations]);
+
+  // Start downloading the on-device voice as soon as a conversation opens.
+  useEffect(() => { preloadNaturalVoice(); }, []);
 
   useEffect(() => {
     isMountedRef.current = true;

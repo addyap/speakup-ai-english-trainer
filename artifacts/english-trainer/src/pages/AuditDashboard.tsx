@@ -64,10 +64,10 @@ const FIXES: Record<string, string> = {
   "Touch targets ≥ 44px":             "Add `min-h-[44px] min-w-[44px]` to small buttons. Priority: inline text buttons < 40px height.",
   "No invisible buttons":             "Search for `display: none` or `visibility: hidden` on interactive elements and remove or fix their layout.",
   "Safe-area inset CSS present":      "Add `padding-bottom: env(safe-area-inset-bottom)` to `.pb-safe` in `index.css` or Tailwind config.",
-  "Translation returns non-empty result": "Check `/api/trainer/translate` route and OpenAI API key. Test with `curl -X POST /api/trainer/translate`.",
-  "Translation produces different text":  "OpenAI returned the same text — likely a prompt issue. Check the system prompt in `trainer.ts` translate route.",
+  "Translation returns non-empty result": "Check `/api/trainer/translate` route and the GROQ_API_KEY. Test with `curl -X POST /api/trainer/translate`.",
+  "Translation produces different text":  "The model returned the same text — likely a prompt issue. Check the system prompt in `trainer.ts` translate route.",
   "Translation speed (< 3s)":         "Translation is slow. Consider caching common phrases or reducing prompt length in the translate route.",
-  "Help Me Answer API":               "Check `/api/trainer/hint` route exists in `trainer.ts` and the OpenAI call succeeds. Check server logs.",
+  "Help Me Answer API":               "Check `/api/trainer/hint` route exists in `trainer.ts` and the Groq call succeeds. Check server logs.",
   "Hint — simpleReplies generated":   "The hint route returns no simpleReplies. Update the GPT prompt to explicitly require `simpleReplies` array with 2-3 items.",
   "Improve My Sentence API":          "Check `/api/trainer/improve` route. Verify the Zod schema matches the request body in `openapi.yaml`.",
   "Improve — corrected form generated": "The improve route returns no `corrected` field. Update the GPT prompt to always return `corrected`, `natural`, `explanation`.",
@@ -86,7 +86,7 @@ const FIXES: Record<string, string> = {
   "Voice settings load from localStorage": "Voice settings key `speakup_voice_settings` not found. Check `getVoiceSettings()` in `voiceSettings.ts`.",
   "English voice available for TTS":  "No English voice found. On iOS, voices load after first user interaction. On Android, install a TTS engine via Settings.",
   "Turn 1 — AI opens conversation":   "The first conversation API call failed. Check the API server is running and `/api/trainer/conversation` route works.",
-  "Turn 2 — AI responds to user":     "Second turn failed. Check for timeout issues or OpenAI rate limits in server logs.",
+  "Turn 2 — AI responds to user":     "Second turn failed. Check for timeout issues or Groq rate limits in server logs.",
 };
 
 function getFixFor(label: string): string | null {

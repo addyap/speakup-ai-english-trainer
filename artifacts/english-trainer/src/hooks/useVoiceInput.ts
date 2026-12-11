@@ -1,6 +1,6 @@
 import { useState, useRef, useCallback, useEffect } from "react";
 
-// Records microphone audio and transcribes it via /api/stt (OpenAI), a
+// Records microphone audio and transcribes it via /api/stt (Whisper on Groq), a
 // reliable cross-browser replacement for the Web Speech recognition API.
 // Drop-in for useSpeechRecognition: same field names consumed by ConversationView,
 // plus `isTranscribing` for the brief server round-trip after recording stops.
