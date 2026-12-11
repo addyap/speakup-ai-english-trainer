@@ -7,7 +7,7 @@ import { t } from "@/i18n/translations";
 // de référence des documents légaux (mentions légales obligatoires en droit
 // français). Identité de l'éditeur reprise de antonyaddy.com ; la section
 // « données » reflète le fonctionnement réel de l'application (usage anonyme ;
-// contenu des messages et voix transmis à OpenAI pour faire fonctionner l'IA).
+// contenu des messages et voix transmis à Groq pour faire fonctionner l'IA).
 
 const UPDATED = "27 juillet 2026";
 const CONTACT = "formations@antonyaddy.com";
@@ -61,10 +61,11 @@ export function PrivacyView() {
         <Section title="Ce qui est transmis à notre prestataire d'IA">
           <p>
             Pour faire fonctionner la conversation, les suggestions, les corrections, le bilan de fin de
-            session, la transcription et les réponses vocales, le{" "}
+            session et la transcription, le{" "}
             <strong className="text-ink">texte de vos messages et l'enregistrement de votre voix</strong>{" "}
-            sont transmis à <strong className="text-ink">OpenAI</strong> (OpenAI, L.L.C., États-Unis), qui
-            les traite pour notre compte afin de générer les réponses de l'IA. Votre enregistrement vocal
+            sont transmis à <strong className="text-ink">Groq</strong> (Groq, Inc., États-Unis), qui les
+            traite pour notre compte afin de générer les réponses de l'IA. Les réponses vocales de l'IA
+            sont générées directement sur votre appareil : leur texte n'est envoyé à aucun serveur. Votre enregistrement vocal
             sert uniquement à produire la transcription et n'est pas conservé par nos soins ensuite. Merci
             d'éviter de communiquer des informations personnelles sensibles pendant vos conversations
             d'entraînement.
@@ -92,7 +93,8 @@ export function PrivacyView() {
         <Section title="Sous-traitants & transferts internationaux">
           <p>Les données ne sont partagées qu'avec des prestataires techniques agissant pour notre compte :</p>
           <ul className="ml-4 list-disc space-y-1">
-            <li><strong className="text-ink">OpenAI, L.L.C.</strong> (États-Unis) — traitement du langage, de la parole et de la transcription par IA.</li>
+            <li><strong className="text-ink">Groq, Inc.</strong> (États-Unis) — traitement du langage et transcription de la parole par IA.</li>
+            <li><strong className="text-ink">Hugging Face, Inc.</strong> (États-Unis) — téléchargement du modèle de voix utilisé sur votre appareil (seule votre adresse IP est visible, comme pour tout téléchargement).</li>
             <li><strong className="text-ink">Vercel Inc.</strong> (États-Unis) — hébergement, diffusion et mesure d'audience anonyme (sans cookie).</li>
             <li><strong className="text-ink">Clerk</strong> — infrastructure d'authentification (utilisée uniquement si la connexion est activée).</li>
             <li><strong className="text-ink">Sentry</strong> (Functional Software, Inc. — serveurs dans l'Union européenne) — signalement technique des erreurs de l'application, uniquement en cas de plantage, sans adresse IP ni donnée d'identification.</li>

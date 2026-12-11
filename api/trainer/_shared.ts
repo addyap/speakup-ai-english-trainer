@@ -7,7 +7,7 @@
 // because both extend Node.js IncomingMessage / ServerResponse at runtime.
 
 import { z } from "zod";
-import { openai } from "../_lib/openai.js";
+import { llm, MODELS, REASONING } from "../_lib/llm.js";
 import { checkRateLimit } from "../_lib/rateLimit.js";
 import { getPool, ensureSessionTable } from "../_lib/db.js";
 
@@ -53,7 +53,7 @@ function applyRateLimit(req: AppReq, res: AppRes): boolean {
 }
 
 // ─── Zod validation schemas (inline — no @workspace/* dependency) ─────────────
-// Size caps bound the OpenAI token cost per request: without them a caller can
+// Size caps bound the AI token usage per request: without them a caller can
 // post an arbitrarily large transcript and run up the bill (the endpoints have
 // no per-user auth). A real voice session stays well under these limits.
 const MAX_MSG_LEN = 4000;        // one turn of speech
@@ -112,8 +112,8 @@ export const GetGrammarLessonBody = z.object({
   feedbackLanguage: langField(),
 });
 
-// ─── OpenAI error classifier ──────────────────────────────────────────────────
-function openAIStatus(err: unknown): number | undefined {
+// ─── AI provider error classifier ─────────────────────────────────────────────────
+function aiStatus(err: unknown): number | undefined {
   if (err !== null && typeof err === "object" && "status" in err) {
     const s = (err as { status: unknown }).status;
     return typeof s === "number" ? s : undefined;
@@ -592,10 +592,10 @@ OPENER ROTATION — never begin 3 consecutive replies with "You" or "Your". Use 
     res.setHeader("X-Accel-Buffering", "no");
     res.flushHeaders();
     try {
-      const stream = await openai.chat.completions.create({
-        model: "gpt-5-mini",
-        reasoning_effort: "minimal",
-        max_completion_tokens: 400,
+      const stream = await llm.chat.completions.create({
+        model: MODELS.chat,
+        reasoning_effort: REASONING,
+        max_completion_tokens: 800,
         messages: openaiMessages,
         stream: true,
       });
@@ -608,11 +608,11 @@ OPENER ROTATION — never begin 3 consecutive replies with "You" or "Your". Use 
       res.write(`data: ${JSON.stringify({ done: true, message: finalMsg })}\n\n`);
       res.end();
     } catch (err) {
-      const status = openAIStatus(err);
+      const status = aiStatus(err);
       const msg = status === 429 ? "Rate limit reached. Please wait a moment and try again."
         : status === 529 ? "The AI service is overloaded. Please try again in a few seconds."
         : "The AI is temporarily unavailable. Please try again.";
-      logger.error({ err }, "OpenAI conversation-stream error");
+      logger.error({ err }, "AI conversation-stream error");
       res.write(`data: ${JSON.stringify({ error: msg })}\n\n`);
       res.end();
     }
@@ -620,26 +620,26 @@ OPENER ROTATION — never begin 3 consecutive replies with "You" or "Your". Use 
   }
 
   try {
-    const response = await openai.chat.completions.create({
-      model: "gpt-5-mini",
-      reasoning_effort: "minimal",
-      max_completion_tokens: 400,
+    const response = await llm.chat.completions.create({
+      model: MODELS.chat,
+      reasoning_effort: REASONING,
+      max_completion_tokens: 800,
       messages: openaiMessages,
     });
 
     const rawMessage = response.choices[0]?.message?.content ?? "";
     if (!rawMessage.trim()) {
-      logger.error("OpenAI returned empty conversation response");
+      logger.error("AI returned empty conversation response");
       res.status(500).json({ error: "The AI returned an empty response. Please try again." });
       return;
     }
     const assistantMessage = stripBridgeSentence(rawMessage);
     res.json({ message: assistantMessage, role: "assistant" });
   } catch (err) {
-    const status = openAIStatus(err);
+    const status = aiStatus(err);
     if (status === 429) { res.status(429).json({ error: "Rate limit reached. Please wait a moment and try again." }); return; }
     if (status === 529) { res.status(503).json({ error: "The AI service is overloaded. Please try again in a few seconds." }); return; }
-    logger.error({ err }, "OpenAI conversation error");
+    logger.error({ err }, "AI conversation error");
     res.status(500).json({ error: "The AI is temporarily unavailable. Please try again." });
   }
 }
@@ -670,10 +670,11 @@ export async function feedbackHandler(req: AppReq, res: AppRes): Promise<void> {
   const systemPrompt = buildFeedbackPrompt(feedbackLanguage, mode);
 
   try {
-    const response = await openai.chat.completions.create({
-      model: "gpt-5.2",
+    const response = await llm.chat.completions.create({
+      model: MODELS.chat,
+      reasoning_effort: REASONING,
       temperature: 0.3,
-      max_completion_tokens: 360,
+      max_completion_tokens: 760,
       response_format: { type: "json_object" },
       messages: [
         { role: "system", content: systemPrompt },
@@ -683,7 +684,7 @@ export async function feedbackHandler(req: AppReq, res: AppRes): Promise<void> {
 
     const raw = response.choices[0]?.message?.content ?? "";
     if (!raw.trim()) {
-      logger.error("OpenAI returned empty feedback response");
+      logger.error("AI returned empty feedback response");
       res.status(500).json({ error: "Failed to generate feedback. Please try again." });
       return;
     }
@@ -700,10 +701,10 @@ export async function feedbackHandler(req: AppReq, res: AppRes): Promise<void> {
     void logSession(feedback, deviceId, scenario, interfaceLanguage, feedbackLanguage, logger);
     res.json({ feedback });
   } catch (err) {
-    const status = openAIStatus(err);
+    const status = aiStatus(err);
     if (status === 429) { res.status(429).json({ error: "Rate limit reached. Please wait a moment and try again." }); return; }
     if (status === 529) { res.status(503).json({ error: "The AI service is overloaded. Please try again in a few seconds." }); return; }
-    logger.error({ err }, "OpenAI feedback error");
+    logger.error({ err }, "AI feedback error");
     res.status(500).json({ error: "The AI is temporarily unavailable. Please try again." });
   }
 }
@@ -739,10 +740,11 @@ export async function feedbackStreamHandler(req: AppReq, res: AppRes): Promise<v
   res.flushHeaders();
 
   try {
-    const stream = await openai.chat.completions.create({
-      model: "gpt-5.2",
+    const stream = await llm.chat.completions.create({
+      model: MODELS.chat,
+      reasoning_effort: REASONING,
       temperature: 0.3,
-      max_completion_tokens: 360,
+      max_completion_tokens: 760,
       response_format: { type: "json_object" },
       messages: [
         { role: "system", content: systemPrompt },
@@ -773,11 +775,11 @@ export async function feedbackStreamHandler(req: AppReq, res: AppRes): Promise<v
     res.write(`data: ${JSON.stringify({ done: true, feedback })}\n\n`);
     res.end();
   } catch (err) {
-    const status = openAIStatus(err);
+    const status = aiStatus(err);
     const msg = status === 429 ? "Rate limit reached. Please wait a moment and try again."
       : status === 529 ? "The AI service is overloaded. Please try again."
       : "The AI is temporarily unavailable. Please try again.";
-    logger.error({ err }, "OpenAI feedback-stream error");
+    logger.error({ err }, "AI feedback-stream error");
     res.write(`data: ${JSON.stringify({ error: msg })}\n\n`);
     res.end();
   }
@@ -828,11 +830,11 @@ Return ONLY this JSON (no markdown):
 Rules: simpleReplies=2 short correct replies, max 12 words each; naturalReply=idiomatic fluent, max 35 words; vocabularyHelp max 15 words; explanation max 20 words; all reply to the AI message above.`;
 
   try {
-    const response = await openai.chat.completions.create({
+    const response = await llm.chat.completions.create({
       // Headroom matters: a reply cut off at the token cap is invalid JSON and the hint fails.
-      model: "gpt-5-mini",
-      reasoning_effort: "minimal",
-      max_completion_tokens: 500,
+      model: MODELS.quick,
+      reasoning_effort: REASONING,
+      max_completion_tokens: 900,
       response_format: { type: "json_object" },
       messages: [{ role: "system", content: systemPrompt }],
     });
@@ -850,10 +852,10 @@ Rules: simpleReplies=2 short correct replies, max 12 words each; naturalReply=id
       explanation: typeof parsed.explanation === "string" ? parsed.explanation : "",
     });
   } catch (err) {
-    const status = openAIStatus(err);
+    const status = aiStatus(err);
     if (status === 429) { res.status(429).json({ error: "Rate limit reached. Please wait a moment and try again." }); return; }
     if (status === 529) { res.status(503).json({ error: "The AI service is overloaded. Please try again in a few seconds." }); return; }
-    logger.error({ err }, "OpenAI hint error");
+    logger.error({ err }, "AI hint error");
     res.status(500).json({ error: "Hint generation failed. Please try again." });
   }
 }
@@ -910,11 +912,11 @@ Return ONLY this JSON (no markdown):
 Rules: simpleReplies=2 short correct replies, max 12 words each; naturalReply=idiomatic fluent, max 35 words; vocabularyHelp max 15 words; explanation max 20 words; all reply to the AI message above.`;
 
   try {
-    const stream = await openai.chat.completions.create({
+    const stream = await llm.chat.completions.create({
       // Headroom matters: a reply cut off at the token cap is invalid JSON and the hint fails.
-      model: "gpt-5-mini",
-      reasoning_effort: "minimal",
-      max_completion_tokens: 500,
+      model: MODELS.quick,
+      reasoning_effort: REASONING,
+      max_completion_tokens: 900,
       response_format: { type: "json_object" },
       messages: [{ role: "system", content: systemPrompt }],
       stream: true,
@@ -947,11 +949,11 @@ Rules: simpleReplies=2 short correct replies, max 12 words each; naturalReply=id
     res.write(`data: ${JSON.stringify({ done: true, hint })}\n\n`);
     res.end();
   } catch (err) {
-    const status = openAIStatus(err);
+    const status = aiStatus(err);
     const msg = status === 429 ? "Rate limit reached. Please wait a moment and try again."
       : status === 529 ? "The AI service is overloaded. Please try again."
       : "Hint generation failed. Please try again.";
-    logger.error({ err }, "OpenAI hint-stream error");
+    logger.error({ err }, "AI hint-stream error");
     res.write(`data: ${JSON.stringify({ error: msg })}\n\n`);
     res.end();
   }
@@ -991,10 +993,11 @@ RULES:
 - Return raw JSON only`;
 
   try {
-    const response = await openai.chat.completions.create({
-      model: "gpt-5.2",
+    const response = await llm.chat.completions.create({
+      model: MODELS.quick,
+      reasoning_effort: REASONING,
       temperature: 0.2,
-      max_completion_tokens: 300,
+      max_completion_tokens: 700,
       response_format: { type: "json_object" },
       messages: [{ role: "system", content: systemPrompt }],
     });
@@ -1011,10 +1014,10 @@ RULES:
       explanation: typeof parsed.explanation === "string" ? parsed.explanation : "",
     });
   } catch (err) {
-    const status = openAIStatus(err);
+    const status = aiStatus(err);
     if (status === 429) { res.status(429).json({ error: "Rate limit reached. Please wait a moment and try again." }); return; }
     if (status === 529) { res.status(503).json({ error: "The AI service is overloaded. Please try again in a few seconds." }); return; }
-    logger.error({ err }, "OpenAI improve error");
+    logger.error({ err }, "AI improve error");
     res.status(500).json({ error: "Improvement failed. Please try again." });
   }
 }
@@ -1059,10 +1062,10 @@ RULES:
 - Return raw JSON only.`;
 
   try {
-    const response = await openai.chat.completions.create({
-      model: "gpt-5-mini",
-      reasoning_effort: "minimal",
-      max_completion_tokens: 500,
+    const response = await llm.chat.completions.create({
+      model: MODELS.quick,
+      reasoning_effort: REASONING,
+      max_completion_tokens: 900,
       response_format: { type: "json_object" },
       messages: [{ role: "system", content: systemPrompt }],
     });
@@ -1082,10 +1085,10 @@ RULES:
       : [];
     res.json({ phrases });
   } catch (err) {
-    const status = openAIStatus(err);
+    const status = aiStatus(err);
     if (status === 429) { res.status(429).json({ error: "Rate limit reached. Please wait a moment and try again." }); return; }
     if (status === 529) { res.status(503).json({ error: "The AI service is overloaded. Please try again in a few seconds." }); return; }
-    logger.error({ err }, "OpenAI phrases error");
+    logger.error({ err }, "AI phrases error");
     res.status(500).json({ error: "Could not load phrases. Please try again." });
   }
 }
@@ -1121,10 +1124,10 @@ RULES:
 - Correct standard English only. Return raw JSON only.`;
 
   try {
-    const response = await openai.chat.completions.create({
-      model: "gpt-5-mini",
-      reasoning_effort: "minimal",
-      max_completion_tokens: 1200,
+    const response = await llm.chat.completions.create({
+      model: MODELS.chat,
+      reasoning_effort: REASONING,
+      max_completion_tokens: 1600,
       response_format: { type: "json_object" },
       messages: [{ role: "system", content: systemPrompt }],
     });
@@ -1165,10 +1168,10 @@ RULES:
       exercises,
     });
   } catch (err) {
-    const status = openAIStatus(err);
+    const status = aiStatus(err);
     if (status === 429) { res.status(429).json({ error: "Rate limit reached. Please wait a moment and try again." }); return; }
     if (status === 529) { res.status(503).json({ error: "The AI service is overloaded. Please try again in a few seconds." }); return; }
-    logger.error({ err }, "OpenAI grammar error");
+    logger.error({ err }, "AI grammar error");
     res.status(500).json({ error: "Could not load the lesson. Please try again." });
   }
 }
@@ -1204,10 +1207,11 @@ Do NOT add explanations, commentary, or extra text.
 Return ONLY the translated text, nothing else.`;
 
   try {
-    const response = await openai.chat.completions.create({
-      model: "gpt-5.2",
+    const response = await llm.chat.completions.create({
+      model: MODELS.quick,
+      reasoning_effort: REASONING,
       temperature: 0.1,
-      max_completion_tokens: 300,
+      max_completion_tokens: 700,
       messages: [
         { role: "system", content: systemPrompt },
         { role: "user", content: safeText },
@@ -1216,16 +1220,16 @@ Return ONLY the translated text, nothing else.`;
 
     const translation = response.choices[0]?.message?.content?.trim() ?? "";
     if (!translation) {
-      logger.error("OpenAI returned empty translation response");
+      logger.error("AI returned empty translation response");
       res.status(500).json({ error: "Translation unavailable. Please try again." });
       return;
     }
     res.json({ translation });
   } catch (err) {
-    const status = openAIStatus(err);
+    const status = aiStatus(err);
     if (status === 429) { res.status(429).json({ error: "Rate limit reached. Please wait a moment and try again." }); return; }
     if (status === 529) { res.status(503).json({ error: "The AI service is overloaded. Please try again in a few seconds." }); return; }
-    logger.error({ err }, "OpenAI translation error");
+    logger.error({ err }, "AI translation error");
     res.status(500).json({ error: "Translation unavailable. Please try again." });
   }
 }

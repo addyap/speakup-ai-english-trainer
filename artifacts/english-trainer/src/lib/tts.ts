@@ -1,10 +1,11 @@
 import type { AccentPref } from "./voiceSettings";
+import { kokoroVoiceFor } from "./personaVoices";
 
 export interface SpeakOptions {
   accent?: AccentPref;
   rate?: number;
   voiceURI?: string;
-  /** Conversation scenario, so the server voice matches its persona. */
+  /** Conversation scenario, so the voice matches its persona. */
   scenario?: string;
   onEnd?: () => void;
 }
@@ -484,13 +485,60 @@ function speakWeb(text: string, options: SpeakOptions = {}): void {
   }, 50);
 }
 
-// ─── Premium (OpenAI) voice ───────────────────────────────────────────────────
-// Natural server-side TTS via /api/tts. speak() prefers this and falls back to
-// Web Speech automatically if the route is unavailable in this session.
+// ─── Natural voice: Kokoro, on the learner's device ──────────────────────────
+// Kokoro (open-weight, free) generates speech in a Web Worker; nothing is sent
+// to a server. Each scenario's persona gets a matching voice (personaVoices.ts).
+// The model downloads once (~90 MB) and is cached: until it is ready, and on
+// devices that cannot run it, speak() uses the browser's Web Speech voice.
 let _premiumEnabled = true;
 let _premiumState: "unknown" | "ok" | "unavailable" = "unknown";
 let _premiumAudio: HTMLAudioElement | null = null;
+let _playToken = 0;
 const _premiumCache = new Map<string, string>(); // key -> object URL
+
+class KokoroNotReady extends Error {}
+
+let _worker: Worker | null = null;
+let _kokoroReady = false;
+let _kokoroLoading: Promise<void> | null = null;
+let _reqId = 0;
+const _pending = new Map<number, { resolve: (b?: Blob) => void; reject: (e: Error) => void }>();
+
+function kokoroWorker(): Worker {
+  if (!_worker) {
+    _worker = new Worker(new URL("./kokoroWorker.ts", import.meta.url), { type: "module" });
+    _worker.onmessage = (e: MessageEvent<{ id: number; ok: boolean; blob?: Blob; error?: string }>) => {
+      const p = _pending.get(e.data.id);
+      if (!p) return;
+      _pending.delete(e.data.id);
+      if (e.data.ok) p.resolve(e.data.blob);
+      else p.reject(new Error(e.data.error ?? "kokoro error"));
+    };
+    _worker.onerror = () => {
+      _premiumState = "unavailable";
+      for (const p of _pending.values()) p.reject(new Error("kokoro worker failed"));
+      _pending.clear();
+    };
+  }
+  return _worker;
+}
+
+function kokoroCall(msg: { type: "load" } | { type: "speak"; text: string; voice: string; speed: number }): Promise<Blob | undefined> {
+  const id = ++_reqId;
+  return new Promise((resolve, reject) => {
+    _pending.set(id, { resolve, reject });
+    kokoroWorker().postMessage({ id, ...msg });
+  });
+}
+
+/** Start downloading the Kokoro model in the background (call when a conversation opens). */
+export function preloadNaturalVoice(): void {
+  if (!_premiumEnabled || _kokoroLoading || _premiumState === "unavailable") return;
+  if (typeof Worker === "undefined" || typeof WebAssembly === "undefined") { _premiumState = "unavailable"; return; }
+  _kokoroLoading = kokoroCall({ type: "load" })
+    .then(() => { _kokoroReady = true; })
+    .catch(() => { _premiumState = "unavailable"; });
+}
 
 export function setPremiumVoiceEnabled(on: boolean): void {
   _premiumEnabled = on;
@@ -502,6 +550,7 @@ export function isPremiumVoiceActive(): boolean {
 }
 
 function stopPremiumAudio(): void {
+  _playToken++;
   if (_premiumAudio) {
     _premiumAudio.onended = null;
     _premiumAudio.onerror = null;
@@ -511,17 +560,13 @@ function stopPremiumAudio(): void {
   }
 }
 
-async function fetchPremiumAudio(text: string, accent: AccentPref, slow: boolean, scenario?: string): Promise<string> {
-  const key = `${scenario ?? ""}|${accent}|${slow ? "s" : "n"}|${text}`;
+async function kokoroUrl(text: string, voice: string, speed: number): Promise<string> {
+  const key = `${voice}|${speed}|${text}`;
   const cached = _premiumCache.get(key);
   if (cached) return cached;
-  const res = await fetch("/api/tts", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text, accent, slow, scenario }),
-  });
-  if (!res.ok) throw new Error(`tts ${res.status}`);
-  const url = URL.createObjectURL(await res.blob());
+  const blob = await kokoroCall({ type: "speak", text, voice, speed });
+  if (!blob) throw new Error("kokoro returned no audio");
+  const url = URL.createObjectURL(blob);
   if (_premiumCache.size >= 40) {
     const first = _premiumCache.keys().next().value;
     if (first) { URL.revokeObjectURL(_premiumCache.get(first)!); _premiumCache.delete(first); }
@@ -530,48 +575,84 @@ async function fetchPremiumAudio(text: string, accent: AccentPref, slow: boolean
   return url;
 }
 
-// Resolves on natural end (or a mid-playback error, treated as "done").
-// Rejects only when playback never started, so the caller can fall back.
-async function speakPremium(text: string, options: SpeakOptions): Promise<void> {
-  const cleaned = cleanText(text);
-  if (!cleaned) { options.onEnd?.(); return; }
-  const accent = options.accent ?? "auto";
-  const slow = (options.rate ?? 0.95) <= 0.8;
-  const url = await fetchPremiumAudio(cleaned, accent, slow, options.scenario); // pre-playback throw → fallback
+// Sentences are generated one after another so playback starts after the
+// first one instead of after the whole reply.
+function splitSentences(text: string): string[] {
+  const parts = text.match(/[^.!?]+[.!?]+["')\]]*\s*|[^.!?]+$/g)?.map((p) => p.trim()).filter(Boolean) ?? [text];
+  const out: string[] = [];
+  for (const p of parts) {
+    if (out.length && out[out.length - 1].length < 40) out[out.length - 1] += " " + p;
+    else out.push(p);
+  }
+  // Kokoro runs a little slower than real time on one CPU thread, so start with
+  // a short opening (up to the first comma or dash) to begin speaking sooner.
+  const first = out[0];
+  const cut = first.length > 50 ? first.slice(15).search(/[,;:—–]\s/) : -1;
+  if (cut >= 0) {
+    const at = 15 + cut + 1;
+    out.splice(0, 1, first.slice(0, at).trim(), first.slice(at).trim());
+  }
+  return out.filter(Boolean);
+}
 
-  if ("speechSynthesis" in window) window.speechSynthesis.cancel();
-  stopPremiumAudio();
-
-  _lastText = cleaned;
-  _lastOptions = options;
-
-  const audio = new Audio(url);
-  _premiumAudio = audio;
-  let started = false;
-  const clear = () => { if (_premiumAudio === audio) _premiumAudio = null; };
-
-  await new Promise<void>((resolve, reject) => {
+// Resolves when a clip ends (or fails mid-playback). Rejects only if the very
+// first clip never starts, so the caller can fall back to Web Speech.
+function playClip(url: string, isFirst: boolean, token: number): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    if (token !== _playToken) { resolve(); return; }
+    const audio = new Audio(url);
+    _premiumAudio = audio;
+    let started = false;
+    const clear = () => { if (_premiumAudio === audio) _premiumAudio = null; };
     audio.onplaying = () => { started = true; };
-    audio.onended = () => { clear(); options.onEnd?.(); resolve(); };
+    audio.onended = () => { clear(); resolve(); };
     audio.onerror = () => {
       clear();
-      if (started) { options.onEnd?.(); resolve(); }
+      if (started || !isFirst) resolve();
       else reject(new Error("audio play error"));
     };
     audio.play().then(() => { started = true; }).catch((e) => {
-      if (!started) { clear(); reject(e); }
+      if (!started) { clear(); if (isFirst) reject(e); else resolve(); }
     });
   });
 }
 
-// ─── Main speak() — premium first, Web Speech fallback ───────────────────────
+async function speakPremium(text: string, options: SpeakOptions): Promise<void> {
+  const cleaned = cleanText(text);
+  if (!cleaned) { options.onEnd?.(); return; }
+  if (!_kokoroReady) { preloadNaturalVoice(); throw new KokoroNotReady(); }
+  const voice = kokoroVoiceFor(options.scenario, options.accent ?? "auto");
+  const speed = Math.min(1.2, Math.max(0.7, options.rate ?? 1));
+  const chunks = splitSentences(cleaned);
+
+  const firstUrl = await kokoroUrl(chunks[0], voice, speed); // pre-playback throw → fallback
+
+  if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  stopPremiumAudio();
+  const token = _playToken;
+  _lastText = cleaned;
+  _lastOptions = options;
+
+  let next: Promise<string> | null = chunks.length > 1 ? kokoroUrl(chunks[1], voice, speed) : null;
+  await playClip(firstUrl, true, token);
+  for (let i = 1; i < chunks.length; i++) {
+    if (token !== _playToken) return; // stopped or replaced: no onEnd, like stopSpeech()
+    const url = await next!.catch(() => null);
+    next = i + 1 < chunks.length ? kokoroUrl(chunks[i + 1], voice, speed) : null;
+    if (url) await playClip(url, false, token);
+  }
+  if (token === _playToken) options.onEnd?.();
+}
+
+// ─── Main speak() — natural voice first, Web Speech fallback ─────────────────
 export function speak(text: string, options: SpeakOptions = {}): void {
   if (_premiumEnabled && _premiumState !== "unavailable") {
     speakPremium(text, options)
       .then(() => { _premiumState = "ok"; })
-      .catch(() => {
-        // Only disable for the session if premium never worked (setup/network).
-        if (_premiumState !== "ok") _premiumState = "unavailable";
+      .catch((err) => {
+        // Still downloading: use Web Speech this time, Kokoro next time.
+        // Otherwise only disable for the session if it never worked.
+        if (!(err instanceof KokoroNotReady) && _premiumState !== "ok") _premiumState = "unavailable";
         speakWeb(text, options);
       });
     return;

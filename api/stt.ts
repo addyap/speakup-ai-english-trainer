@@ -1,16 +1,17 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { z } from "zod";
 import { toFile } from "openai";
-import { openai } from "./_lib/openai.js";
+import { llm, MODELS } from "./_lib/llm.js";
 import { checkRateLimit } from "./_lib/rateLimit.js";
 
 // Audio endpoint (one Vercel function to stay within the serverless-function
 // limit):
-//   task "transcribe" (default) — speech-to-text via OpenAI, replacing the
-//     browser's flaky Web Speech recognition. Client posts recorded webm/mp4.
-//   task "pronounce" — end-of-session pronunciation feedback via gpt-4o-audio
-//     (how the learner SOUNDS: clarity, stress, rhythm — not grammar). Client
-//     posts a wav/mp3 clip.
+//   task "transcribe" (default) — speech-to-text via Whisper on Groq's free
+//     tier, replacing the browser's flaky Web Speech recognition. Client posts
+//     recorded webm/mp4.
+//   task "pronounce" — end-of-session pronunciation feedback. It needed a paid
+//     audio-input model; there is no free one, so it answers 503 and the
+//     report hides the pronunciation card (FeedbackView already does this).
 
 const BodySchema = z.object({
   audio: z.string().min(16).max(8_000_000), // base64
@@ -30,62 +31,8 @@ function extFor(mime: string | undefined): string {
   return "webm";
 }
 
-async function pronounce(
-  res: VercelResponse,
-  audio: string,
-  format: "wav" | "mp3",
-  feedbackLanguage: string,
-): Promise<void> {
-  const systemPrompt = `You are a warm English pronunciation coach. You will hear a short clip of a learner speaking English. Assess ONLY pronunciation and delivery — clarity, individual sounds, word stress, sentence rhythm and intonation. Do NOT comment on grammar, vocabulary or content. Be specific but encouraging.
-Return ONLY this JSON (no markdown):
-{"overall":"1 short encouraging sentence on how clear they sound (in ${feedbackLanguage})","tips":["specific tip on a sound/stress/rhythm to improve (in ${feedbackLanguage})","a second tip (in ${feedbackLanguage})"],"strength":"1 thing they did well (in ${feedbackLanguage})"}
-Rules: max 2 tips, each naming a concrete sound or word where helpful (keep example words in English). If the audio is unclear or too short to judge, say so kindly in "overall" and return empty tips.
-IMPORTANT: Output ONLY the raw JSON object — it must start with { and end with }. No greeting, no preamble, no explanation, no markdown fences.`;
-  try {
-    const response = await openai.chat.completions.create({
-      // Audio-input chat model (successor to the retired gpt-4o-audio-preview).
-      // Requires org verification; if unavailable the client hides the card.
-      model: "gpt-audio",
-      modalities: ["text"],
-      max_completion_tokens: 300,
-      messages: [
-        { role: "system", content: systemPrompt },
-        {
-          role: "user",
-          content: [
-            { type: "text", text: "Here is my English speaking clip. How is my pronunciation?" },
-            { type: "input_audio", input_audio: { data: audio, format } },
-          ],
-        },
-      ],
-    });
-    const raw = response.choices[0]?.message?.content ?? "";
-    if (!raw.trim()) {
-      res.status(502).json({ error: "Empty response" });
-      return;
-    }
-    // gpt-audio doesn't support forced JSON mode and occasionally answers in
-    // prose. Try to parse the JSON object; if that fails, degrade gracefully by
-    // surfacing the model's prose as the overall comment rather than erroring.
-    const cleaned = raw.replace(/```json\n?/g, "").replace(/```\n?/g, "").trim();
-    const match = cleaned.match(/\{[\s\S]*\}/);
-    let parsed: { overall?: string; tips?: unknown; strength?: string } | null = null;
-    if (match) {
-      try { parsed = JSON.parse(match[0]); } catch { parsed = null; }
-    }
-    if (parsed) {
-      res.status(200).json({
-        overall: typeof parsed.overall === "string" ? parsed.overall : "",
-        tips: Array.isArray(parsed.tips) ? (parsed.tips as unknown[]).filter((t): t is string => typeof t === "string").slice(0, 2) : [],
-        strength: typeof parsed.strength === "string" ? parsed.strength : "",
-      });
-    } else {
-      res.status(200).json({ overall: cleaned.slice(0, 300), tips: [], strength: "" });
-    }
-  } catch (err) {
-    console.error("[pronounce] failed:", err);
-    res.status(502).json({ error: "Pronunciation feedback unavailable" });
-  }
+function pronounce(res: VercelResponse): void {
+  res.status(503).json({ error: "Pronunciation feedback unavailable" });
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse): Promise<void> {
@@ -104,10 +51,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     res.status(400).json({ error: "Invalid request" });
     return;
   }
-  const { audio, task, mime, lang, format, feedbackLanguage } = parsed.data;
+  const { audio, task, mime, lang } = parsed.data;
 
   if (task === "pronounce") {
-    await pronounce(res, audio, format, feedbackLanguage);
+    pronounce(res);
     return;
   }
 
@@ -118,9 +65,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       return;
     }
     const file = await toFile(buf, `speech.${extFor(mime)}`, { type: mime ?? "audio/webm" });
-    const transcription = await openai.audio.transcriptions.create({
+    const transcription = await llm.audio.transcriptions.create({
       file,
-      model: "gpt-4o-transcribe",
+      model: MODELS.stt,
       language: lang || "en",
     });
     res.status(200).json({ text: (transcription.text ?? "").trim() });
