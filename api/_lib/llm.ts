@@ -99,7 +99,9 @@ export async function pingProviders(): Promise<Record<string, string>> {
       const r = await client.chat.completions.create(body);
       return r.choices[0]?.message?.content ? "ok" : "empty";
     } catch (err) {
-      return `error ${(err as { status?: number }).status ?? "network"}`;
+      const e = err as { status?: number; message?: string; error?: unknown };
+      const detail = JSON.stringify(e.error ?? e.message ?? "").slice(0, 300);
+      return `error ${e.status ?? "network"}: ${detail}`;
     }
   };
   const messages = [{ role: "user", content: "Reply with: ok" }];
