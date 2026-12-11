@@ -65,7 +65,10 @@ export function PrivacyView() {
             <strong className="text-ink">texte de vos messages et l'enregistrement de votre voix</strong>{" "}
             sont transmis à <strong className="text-ink">Groq</strong> (Groq, Inc., États-Unis), qui les
             traite pour notre compte afin de générer les réponses de l'IA. Les réponses vocales de l'IA
-            sont générées directement sur votre appareil : leur texte n'est envoyé à aucun serveur. Votre enregistrement vocal
+            sont générées directement sur votre appareil : leur texte n'est envoyé à aucun serveur.{" "}
+            Si Groq est momentanément indisponible, le texte de vos messages peut être traité en secours par{" "}
+            <strong className="text-ink">Google</strong> (Gemini, Google LLC, États-Unis), qui peut alors utiliser
+            ces contenus pour améliorer ses produits. Votre enregistrement vocal
             sert uniquement à produire la transcription et n'est pas conservé par nos soins ensuite. Merci
             d'éviter de communiquer des informations personnelles sensibles pendant vos conversations
             d'entraînement.
@@ -94,6 +97,7 @@ export function PrivacyView() {
           <p>Les données ne sont partagées qu'avec des prestataires techniques agissant pour notre compte :</p>
           <ul className="ml-4 list-disc space-y-1">
             <li><strong className="text-ink">Groq, Inc.</strong> (États-Unis) — traitement du langage et transcription de la parole par IA.</li>
+            <li><strong className="text-ink">Google LLC</strong> (États-Unis) — traitement du langage par IA, uniquement en secours lorsque Groq est indisponible.</li>
             <li><strong className="text-ink">Hugging Face, Inc.</strong> (États-Unis) — téléchargement du modèle de voix utilisé sur votre appareil (seule votre adresse IP est visible, comme pour tout téléchargement).</li>
             <li><strong className="text-ink">Vercel Inc.</strong> (États-Unis) — hébergement, diffusion et mesure d'audience anonyme (sans cookie).</li>
             <li><strong className="text-ink">Clerk</strong> — infrastructure d'authentification (utilisée uniquement si la connexion est activée).</li>
