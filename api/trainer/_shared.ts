@@ -825,9 +825,9 @@ export async function hintHandler(req: AppReq, res: AppRes): Promise<void> {
 AI said: "${lastAiMessage}"
 
 Return ONLY this JSON (no markdown):
-{"simpleReplies":["short reply 1","short reply 2"],"naturalReply":"fluent C1 reply","vocabularyHelp":"1-2 key phrases","explanation":"1 tip in ${feedbackLanguage}"}
+{"simpleReplies":["short reply 1 in English","short reply 2 in English"],"naturalReply":"fluent C1 reply in English","vocabularyHelp":"1-2 key English phrases","explanation":"1 tip in ${feedbackLanguage}"}
 
-Rules: simpleReplies=2 short correct replies, max 12 words each; naturalReply=idiomatic fluent, max 35 words; vocabularyHelp max 15 words; explanation max 20 words; all reply to the AI message above.`;
+Rules: the learner is practising English, so simpleReplies, naturalReply and vocabularyHelp are ALWAYS in English, never in ${feedbackLanguage}; only explanation is in ${feedbackLanguage}. simpleReplies=2 short correct replies, max 12 words each; naturalReply=idiomatic fluent, max 35 words; vocabularyHelp max 15 words; explanation max 20 words; all reply to the AI message above.`;
 
   try {
     const response = await llm.chat.completions.create({
@@ -907,9 +907,9 @@ export async function hintStreamHandler(req: AppReq, res: AppRes): Promise<void>
 AI said: "${lastAiMessage}"
 
 Return ONLY this JSON (no markdown):
-{"simpleReplies":["short reply 1","short reply 2"],"naturalReply":"fluent C1 reply","vocabularyHelp":"1-2 key phrases","explanation":"1 tip in ${feedbackLanguage}"}
+{"simpleReplies":["short reply 1 in English","short reply 2 in English"],"naturalReply":"fluent C1 reply in English","vocabularyHelp":"1-2 key English phrases","explanation":"1 tip in ${feedbackLanguage}"}
 
-Rules: simpleReplies=2 short correct replies, max 12 words each; naturalReply=idiomatic fluent, max 35 words; vocabularyHelp max 15 words; explanation max 20 words; all reply to the AI message above.`;
+Rules: the learner is practising English, so simpleReplies, naturalReply and vocabularyHelp are ALWAYS in English, never in ${feedbackLanguage}; only explanation is in ${feedbackLanguage}. simpleReplies=2 short correct replies, max 12 words each; naturalReply=idiomatic fluent, max 35 words; vocabularyHelp max 15 words; explanation max 20 words; all reply to the AI message above.`;
 
   try {
     const stream = await llm.chat.completions.create({
