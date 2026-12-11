@@ -832,7 +832,7 @@ Rules: simpleReplies=2 short correct replies, max 12 words each; naturalReply=id
   try {
     const response = await llm.chat.completions.create({
       // Headroom matters: a reply cut off at the token cap is invalid JSON and the hint fails.
-      model: MODELS.quick,
+      model: MODELS.chat, // the 20b model often drops fields of the hint JSON
       reasoning_effort: REASONING,
       max_completion_tokens: 900,
       response_format: { type: "json_object" },
@@ -914,7 +914,7 @@ Rules: simpleReplies=2 short correct replies, max 12 words each; naturalReply=id
   try {
     const stream = await llm.chat.completions.create({
       // Headroom matters: a reply cut off at the token cap is invalid JSON and the hint fails.
-      model: MODELS.quick,
+      model: MODELS.chat, // the 20b model often drops fields of the hint JSON
       reasoning_effort: REASONING,
       max_completion_tokens: 900,
       response_format: { type: "json_object" },
